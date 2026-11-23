@@ -52,7 +52,8 @@ func TestInstalled(t *testing.T) {
 	want := []backend.InstalledApp{
 		{Source: catalog.SourceFlathub, Ref: "app/org.example.App/x86_64/stable", AppID: "org.example.App",
 			Name: "Example", Version: "1.2", Origin: "flathub", Scope: "system"},
-		{Source: catalog.SourceFlathub, Ref: "app/org.example.Other/x86_64/beta", AppID: "org.example.Other",
+		// Flathub's beta is a repository of its own, listed with the others the user added.
+		{Source: catalog.SourceFlatpakRepo, Ref: "app/org.example.Other/x86_64/beta", AppID: "org.example.Other",
 			Name: "Other", Origin: "flathub-beta", Scope: "user"},
 	}
 	if !reflect.DeepEqual(apps, want) {
@@ -157,8 +158,9 @@ func TestUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []backend.AvailableUpdate{{Ref: "app/org.example.App/x86_64/stable", Scope: "system", Version: "2.0"},
-		{Ref: "app/org.example.Stale/x86_64/stable", Scope: "system", Version: ""}}
+	want := []backend.AvailableUpdate{
+		{Ref: "app/org.example.App/x86_64/stable", Scope: "system", Version: "2.0", Source: catalog.SourceFlathub},
+		{Ref: "app/org.example.Stale/x86_64/stable", Scope: "system", Version: "", Source: catalog.SourceFlathub}}
 	if !reflect.DeepEqual(ups, want) {
 		t.Errorf("updates = %+v", ups)
 	}

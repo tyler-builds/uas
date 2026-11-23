@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/tyler-builds/uas/internal/catalog"
 	"github.com/tyler-builds/uas/internal/client/backend/copr"
 	"github.com/tyler-builds/uas/internal/client/backend/rpmostree"
 	"github.com/tyler-builds/uas/internal/client/paths"
+	"github.com/tyler-builds/uas/internal/client/platform"
 	"github.com/tyler-builds/uas/internal/client/session"
 	"github.com/tyler-builds/uas/internal/client/settings"
 	"github.com/tyler-builds/uas/internal/client/updatecheck"
@@ -114,6 +116,18 @@ func runSettings(ctx context.Context, w io.Writer, args []string) error {
 		}
 		fmt.Fprintf(w, "flatpak_scope  %s\ntelemetry      %s\nupdate_checks  %s\n", s.FlatpakScope,
 			onOff(s.Telemetry), onOff(timer.Enabled()))
+		// The Flatpak repositories are Flatpak's own list, not a setting uas stores; "uas repos" manages them.
+		e := &session.Session{Settings: s, Platform: platform.Detect(platform.System())}
+		if repos, err := e.Repositories(ctx); err == nil {
+			var names []string
+			for _, r := range repos {
+				names = append(names, r.Name+" ("+r.Scope+")")
+			}
+			if len(names) == 0 {
+				names = []string{"none besides Flathub"}
+			}
+			fmt.Fprintf(w, "flatpak repos  %s; see \"uas repos\"\n", strings.Join(names, ", "))
+		}
 		fmt.Fprintf(w, "(%s)\n", path)
 		return nil
 	case 2:

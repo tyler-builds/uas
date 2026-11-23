@@ -87,7 +87,7 @@ func runRestore(ctx context.Context, w io.Writer, args []string) error {
 	for _, it := range plan {
 		src := it.App.Source.Name()
 		if it.Action == session.RestoreInstall {
-			src = it.Listing.Source.Name()
+			src = it.Listing.SourceName()
 			todo = append(todo, it)
 		}
 		action := string(it.Action)
@@ -142,9 +142,9 @@ func runRestore(ctx context.Context, w io.Writer, args []string) error {
 	var errs []error
 	restart := false
 	for _, it := range todo {
-		fmt.Fprintf(w, "Installing %s from %s\n", it.App.Name, it.Listing.Source.Name())
+		fmt.Fprintf(w, "Installing %s from %s\n", it.App.Name, it.Listing.SourceName())
 		p := newProgressPrinter()
-		err := e.Install(ctx, it.Listing, p.report)
+		err := e.Restore(ctx, it, p.report)
 		p.done()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", it.App.Name, err))

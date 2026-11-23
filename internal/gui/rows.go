@@ -219,7 +219,7 @@ func (a *App) quickInstall(ctx *ui.Context, r catalog.SearchResult) {
 		var app *catalog.App
 		db, err := a.catalog(context.Background())
 		if err == nil {
-			app, err = db.App(context.Background(), r.ID)
+			app, err = a.s.ResolveApp(context.Background(), db, r.ID)
 		}
 		ctx.Post(func() {
 			if err != nil {

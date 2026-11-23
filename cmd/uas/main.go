@@ -33,13 +33,15 @@ commands:
   search <words>       find apps
   info <app-id|url>    show one app and where it is available
   install <app-id|url> install an app, from the catalog or from a link to its GitHub repo
-  add <file.AppImage>  add a downloaded AppImage: uas moves it into its folder and keeps it updated
+  add <file|link>      install a downloaded file: an AppImage (uas keeps it updated), a Flatpak bundle,
+                       a .flatpakref (an app and its repository) or a .flatpakrepo (a repository)
   remove <app-id>      remove an installed app
   update <app-id>      update an installed app
   updates              list installed apps that have updates
   list                 list installed apps
   system               show what uas detected about this system
   settings [key value] show or change settings
+  repos [command]      list, add and remove Flatpak repositories besides Flathub
   check-updates        refresh the catalog and list updates; -notify shows a desktop notification
   export [-o file]     save the list of installed apps, to install them elsewhere
   restore <file>       install the apps of an export that aren't installed yet
@@ -104,6 +106,8 @@ func main() {
 		err = runSystem(ctx, os.Stdout, args)
 	case "settings":
 		err = runSettings(ctx, os.Stdout, args)
+	case "repos", "repo":
+		err = runRepos(ctx, os.Stdout, args)
 	case "check-updates":
 		err = runCheckUpdates(ctx, os.Stdout, args)
 	case "export":
@@ -227,7 +231,9 @@ func runSearch(ctx context.Context, w io.Writer, args []string) error {
 	default:
 		return fmt.Errorf("search: unknown -sort %q", *sortBy)
 	}
-	results, err := db.Search(ctx, strings.Join(words, " "), catalog.SearchOptions{Order: order, Limit: *limit})
+	// Apps of the Flatpak repositories the user added come from the system, not the catalog.
+	e := &session.Session{CatalogPath: *catalogPath, Platform: platform.Detect(platform.System())}
+	results, err := e.Search(ctx, db, strings.Join(words, " "), catalog.SearchOptions{Order: order, Limit: *limit})
 	if err != nil {
 		return err
 	}
@@ -299,6 +305,10 @@ func runInfo(ctx context.Context, w io.Writer, args []string) error {
 	if a.Live() {
 		fmt.Fprintln(w, "Not in uas's catalog: read from its repo just now. Nobody has reviewed it.")
 	}
+	if strings.HasPrefix(a.ID, string(catalog.SourceFlatpakRepo)+":") {
+		fmt.Fprintln(w, "Not in uas's catalog: from a Flatpak repository on this system that uas didn't vet. "+
+			"It has no trust score or install counts.")
+	}
 	fmt.Fprintln(w)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, row := range [][2]string{
@@ -331,7 +341,12 @@ func runInfo(ctx context.Context, w io.Writer, args []string) error {
 		if l.Trust != nil {
 			verified = fmt.Sprintf("trust %d/100", l.Trust.Score)
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", l.Source, l.Version, released, verified, l.Ref)
+		src := string(l.Source)
+		if l.Remote != nil {
+			src += " (" + l.Remote.Name + ", " + l.Remote.URL + ")"
+			verified = "not vetted by uas"
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n", src, l.Version, released, verified, l.Ref)
 	}
 	tw.Flush()
 	for _, l := range a.Listings {

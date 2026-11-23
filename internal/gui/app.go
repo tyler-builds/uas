@@ -17,6 +17,7 @@ import (
 	"github.com/tyler-builds/uas/internal/catalog"
 	"github.com/tyler-builds/uas/internal/client/appearance"
 	"github.com/tyler-builds/uas/internal/client/backend"
+	"github.com/tyler-builds/uas/internal/client/backend/flatpak"
 	"github.com/tyler-builds/uas/internal/client/gearlever"
 	"github.com/tyler-builds/uas/internal/client/refresh"
 	"github.com/tyler-builds/uas/internal/client/session"
@@ -97,6 +98,11 @@ type App struct {
 	// linkDialog is whether the "Install from a link" dialog is open, and linkText what is typed in it.
 	linkDialog *ui.Signal[bool]
 	linkText   *ui.Signal[string]
+	// repoAdd is the Add repository dialog, repoRemoving a repository's removal waiting for the user's OK, and
+	// filePlan what installing a Flatpak file does, waiting for the user's OK.
+	repoAdd      *ui.Signal[*repoAdding]
+	repoRemoving *ui.Signal[*flatpak.Remote]
+	filePlan     *ui.Signal[*session.FilePlan]
 
 	migrate *ui.Signal[*migratePlan] // an open Migrate dialog
 	// scanMigrations, migrateOne and clearLeftovers do the dialog's work: the session's, unless a test
@@ -181,6 +187,9 @@ func New(s *session.Session) *App {
 		whatsNew:       ui.NewSignal[*whatsNew](nil),
 		linkDialog:     ui.NewSignal(false),
 		linkText:       ui.NewSignal(""),
+		repoAdd:        ui.NewSignal[*repoAdding](nil),
+		repoRemoving:   ui.NewSignal[*flatpak.Remote](nil),
+		filePlan:       ui.NewSignal[*session.FilePlan](nil),
 		updatedTo:      ui.NewSignal(""),
 		uninstalling:   ui.NewSignal(false),
 		migrate:        ui.NewSignal[*migratePlan](nil),
@@ -352,6 +361,9 @@ func (a *App) Root(ctx *ui.Context) ui.Element {
 		Child(a.restoreDialog(ctx)).
 		Child(a.whatsNewDialog(ctx)).
 		Child(a.installLinkDialog(ctx)).
+		Child(a.repoAddDialog(ctx)).
+		Child(a.repoRemoveDialog(ctx)).
+		Child(a.fileDialog(ctx)).
 		Child(a.extRemoveDialog(ctx)).
 		Child(a.lookRemoveDialog(ctx)).
 		Child(a.userThemesDialog(ctx)).

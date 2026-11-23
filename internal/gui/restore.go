@@ -173,7 +173,7 @@ func (a *App) restoreDialog(ctx *ui.Context) ui.Element {
 		case session.RestoreInstall:
 			mark, color = icons.Download, brandColor(t)
 			if it.Note == "" { // a note names the source it switches to
-				text += " · " + it.Listing.Source.Name()
+				text += " · " + it.Listing.SourceName()
 			}
 		case session.RestoreInstalled, session.RestoreSkip:
 			mark = icons.Check
@@ -264,7 +264,7 @@ func (a *App) runRestore(ctx *ui.Context, p *restorePlan) {
 			var errs []error
 			for i, it := range todo {
 				prog(backend.Progress{Message: fmt.Sprintf("Installing %s (%d of %d)", it.App.Name, i+1, len(todo))})
-				if err := a.s.Install(c, it.Listing, prog); err != nil {
+				if err := a.s.Restore(c, it, prog); err != nil {
 					errs = append(errs, fmt.Errorf("%s: %w", it.App.Name, err))
 				}
 			}

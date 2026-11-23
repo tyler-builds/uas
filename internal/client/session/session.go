@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -71,6 +72,8 @@ type Session struct {
 	// it.
 	Links     *fromurl.Resolver
 	linksOnce sync.Once
+	// repos caches the Flatpak repositories the user added, and their apps (see Repositories).
+	repos repoState
 }
 
 // SystemApps returns the apps installed with the system rather than by a uas backend, such as Steam on
@@ -160,11 +163,13 @@ func Load(ctx context.Context, scope, catalogPath string) (*Session, error) {
 		_ = gh.RepairLaunchers(ctx)
 	}
 	if p.Flatpak != "" {
-		fp := &flatpak.Backend{Runner: run.Exec{}, Path: p.Flatpak, Scope: st.FlatpakScope}
+		fp := &flatpak.Backend{Runner: run.Exec{}, Path: p.Flatpak, Scope: st.FlatpakScope, Arch: p.Arch}
 		if ghErr == nil {
 			fp.Exclude = gh.BundleApps // apps from GitHub bundles show up under GitHub, not Flathub
 		}
 		s.Backends[catalog.SourceFlathub] = fp
+		// The same backend installs from the other repositories the user added.
+		s.Backends[catalog.SourceFlatpakRepo] = fp
 	}
 	if p.Brew != "" {
 		s.Backends[catalog.SourceHomebrew] = &homebrew.Backend{
@@ -228,17 +233,32 @@ func (s *Session) Choose(app *catalog.App, want catalog.SourceID) (recommend.Cho
 	return recommend.Choose(app, s.System(), want)
 }
 
-// sources are the catalog's sources, then AppImages added from files.
-var sources = append(append([]catalog.SourceID{}, catalog.SourcePrecedence...), catalog.SourceAppImage)
+// sources are the catalog's sources, then AppImages added from files and the Flatpak repositories the user
+// added.
+var sources = append(append([]catalog.SourceID{}, catalog.SourcePrecedence...), catalog.SourceAppImage,
+	catalog.SourceFlatpakRepo)
+
+// backendSources are the sources whose backends list installed apps and updates: each backend once, under
+// the first source it serves (Flatpak's serves Flathub and the user's repositories).
+func (s *Session) backendSources() []catalog.SourceID {
+	var out []catalog.SourceID
+	var seen []backend.Backend
+	for _, src := range sources {
+		b := s.Backends[src]
+		if b == nil || slices.Contains(seen, b) {
+			continue
+		}
+		seen = append(seen, b)
+		out = append(out, src)
+	}
+	return out
+}
 
 // Installed lists installed apps from every backend, sorted by name.
 func (s *Session) Installed(ctx context.Context) ([]backend.InstalledApp, error) {
 	var all []backend.InstalledApp
-	for _, src := range sources {
+	for _, src := range s.backendSources() {
 		b := s.Backends[src]
-		if b == nil {
-			continue
-		}
 		apps, err := b.Installed(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", src, err)
@@ -322,7 +342,7 @@ func (s *Session) Updates(ctx context.Context) (map[string]string, error) {
 		err error
 	}
 	var checks []catalog.SourceID
-	for _, src := range sources {
+	for _, src := range s.backendSources() {
 		if _, ok := s.Backends[src].(backend.UpdateChecker); ok {
 			checks = append(checks, src)
 		}
@@ -344,8 +364,14 @@ func (s *Session) Updates(ctx context.Context) (map[string]string, error) {
 			continue
 		}
 		for _, u := range r.ups {
+			src := r.src
+			if u.Source != "" {
+				src = u.Source
+			}
 			v := u.Version
-			if v == "" {
+			if v == "" && src == catalog.SourceFlatpakRepo {
+				v = s.repoVersion(ctx, u.Ref) // the repository's AppStream data, which the catalog doesn't have
+			} else if v == "" {
 				// A source that can't tell the new version (Flatpak, until it refreshes its AppStream data):
 				// the catalog's version, which is at most a few hours old.
 				if db == nil {
@@ -357,7 +383,7 @@ func (s *Session) Updates(ctx context.Context) (map[string]string, error) {
 					v, _ = db.ListingVersion(ctx, r.src, u.Ref)
 				}
 			}
-			updates[backend.UpdateKey(r.src, u.Scope, u.Ref)] = v
+			updates[backend.UpdateKey(src, u.Scope, u.Ref)] = v
 		}
 	}
 	return updates, errors.Join(errs...)
@@ -518,6 +544,8 @@ func (s *Session) InstallNotes(l catalog.Listing) []string {
 		} else {
 			notes = append(notes, "Installs for all users. Flatpak will ask for your password.")
 		}
+	case catalog.SourceFlatpakRepo:
+		notes = append(notes, s.repoNotes(l)...)
 	case catalog.SourceHomebrew:
 		notes = append(notes, "Installs with Homebrew for your user account. No restart needed.")
 	case catalog.SourceGitHub, catalog.SourceCodeberg:

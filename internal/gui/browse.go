@@ -45,7 +45,8 @@ func (a *App) searchPage(ctx *ui.Context) ui.Element {
 			Child(ui.Div().Row().Wrap().Gap(space2).Children(a.categoryChips(ctx)...)).
 			Child(ui.Div().Row().Wrap().Align(ui.Center).Gap(space3).MarginTop(space4).
 				Child(muted(ctx, "Not in the catalog? Paste a link to the app's GitHub repo in the box above, or")).
-				Child(a.installLinkButton())))
+				Child(a.installLinkButton()).
+				Child(a.installFileButton(ctx, false))))
 	}
 	if fromurl.IsLink(q) {
 		return a.linkResults(ctx, page, q)
@@ -56,7 +57,8 @@ func (a *App) searchPage(ctx *ui.Context) ui.Element {
 			if err != nil {
 				return nil, err
 			}
-			return db.Search(c, q, catalog.SearchOptions{Order: order, Source: src, Limit: 100})
+			// With the apps of the Flatpak repositories the user added.
+			return a.s.Search(c, db, q, catalog.SearchOptions{Order: order, Source: src, Limit: 100})
 		}, ui.QueryKeepPrevious(), ui.QueryStaleTime(time.Hour))
 
 	summary := fmt.Sprintf("Showing %s for “%s”", plural(len(res.Data), "result", "results"), q)

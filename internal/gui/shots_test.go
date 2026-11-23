@@ -21,6 +21,7 @@ import (
 	"github.com/tyler-builds/uas/internal/catalog"
 	"github.com/tyler-builds/uas/internal/client/appearance"
 	"github.com/tyler-builds/uas/internal/client/backend"
+	"github.com/tyler-builds/uas/internal/client/backend/flatpak"
 	"github.com/tyler-builds/uas/internal/client/backend/github"
 	"github.com/tyler-builds/uas/internal/client/fromurl"
 	"github.com/tyler-builds/uas/internal/client/platform"
@@ -91,7 +92,54 @@ func TestShots(t *testing.T) {
 		{"installed", func(a *App) { a.goTo(view{page: pageInstalled}) }, 640, "", 0},
 		{"restore", func(a *App) { a.goTo(view{page: pageInstalled}); a.restore.Set(shotRestorePlan()) }, 760, "", 0},
 		{"updates", func(a *App) { a.goTo(view{page: pageUpdates}) }, 760, "", 0},
-		{"settings", func(a *App) { a.goTo(view{page: pageSettings}) }, 1100, "", 0},
+		{"settings", func(a *App) { useRepos(t, a, true, true); a.goTo(view{page: pageSettings}) }, 1300, "", 0},
+		// Flatpak repositories besides Flathub: adding one (the link, then what it is), and removing one that
+		// an app is installed from.
+		{"repo-add-link", func(a *App) {
+			useRepos(t, a, false, false)
+			a.goTo(view{page: pageSettings})
+			a.repoAdd.Set(&repoAdding{text: "https://flatpak.ladybird.org/ladybird.flatpakrepo"})
+		}, 900, "", 0},
+		{"repo-add", func(a *App) {
+			useRepos(t, a, false, false)
+			a.goTo(view{page: pageSettings})
+			plan, err := a.s.ReadRepository(context.Background(), ladybirdFile(t, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.repoAdd.Set(&repoAdding{plan: &plan})
+		}, 900, "", 0},
+		{"repo-remove-in-use", func(a *App) {
+			useRepos(t, a, true, true)
+			a.goTo(view{page: pageSettings})
+			a.repoRemoving.Set(&flatpak.Remote{Name: "ladybird", Title: "Ladybird",
+				URL: "https://flatpak.ladybird.org/repo/", Scope: "user"})
+		}, 900, "", 0},
+		// An app only a repository the user added has: in search, its page, and installed; and an app the
+		// catalog has that a repository has too, with both in the source picker.
+		{"search-repo", func(a *App) {
+			useRepos(t, a, true, false)
+			a.query.Set("ladybird")
+			a.search.Set("ladybird")
+			a.goTo(view{page: pageSearch})
+		}, 520, "", 0},
+		{"detail-repo", func(a *App) { useRepos(t, a, true, false) }, 1000, "flatpak-repo:org.ladybird.Ladybird", 0},
+		{"detail-repo-installed", func(a *App) { useRepos(t, a, true, true) }, 1000,
+			"flatpak-repo:org.ladybird.Ladybird", 0},
+		{"detail-repo-both", func(a *App) { useRepos(t, a, true, false) }, 940, "org.darktable.Darktable", 0},
+		{"installed-repo", func(a *App) { useRepos(t, a, true, true); a.goTo(view{page: pageInstalled}) }, 640, "", 0},
+		// Installing from a file: the empty search page's way in, a .flatpakref, and a bundle.
+		{"search-empty", func(a *App) { a.goTo(view{page: pageSearch}) }, 600, "", 0},
+		{"install-file-ref", func(a *App) {
+			useRepos(t, a, false, false)
+			a.goTo(view{page: pageInstalled})
+			a.filePlan.Set(mustPlanFile(t, a, ladybirdFile(t, true)))
+		}, 760, "", 0},
+		{"install-file-bundle", func(a *App) {
+			useRepos(t, a, false, false)
+			a.goTo(view{page: pageInstalled})
+			a.filePlan.Set(mustPlanFile(t, a, bundleFile(t)))
+		}, 760, "", 0},
 		// Migrate, after its scan.
 		{"migrate", func(a *App) { a.goTo(view{page: pageSettings}); a.migrate.Set(newMigratePlan(shotMigrations(), nil)) },
 			900, "", 0},
@@ -274,6 +322,7 @@ func TestShots(t *testing.T) {
 	}
 	// What is done on screen before a shot is taken: opening a menu, picking from it.
 	acts := map[string]func(u *uitest.UI){
+		"detail-repo-both":   func(u *uitest.UI) { u.ByRole(access.RoleComboBox, "Install from").Click() },
 		"add-to-preset-menu": func(u *uitest.UI) { u.ByRole(access.RoleButton, "Add to preset").Click() },
 		"added-to-preset": func(u *uitest.UI) {
 			u.ByRole(access.RoleButton, "Add to preset").Click()

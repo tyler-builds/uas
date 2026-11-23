@@ -10,7 +10,7 @@ import (
 
 // InstallOrder ranks sources for installing. Sources whose installs need a restart (layering on an
 // image-based system) rank after all others, whatever their place here.
-var InstallOrder = []catalog.SourceID{catalog.SourceFlathub, catalog.SourceFedora, catalog.SourceDebian,
+var InstallOrder = []catalog.SourceID{catalog.SourceFlathub, catalog.SourceFlatpakRepo, catalog.SourceFedora, catalog.SourceDebian,
 	catalog.SourceUbuntu, catalog.SourceArch, catalog.SourceHomebrew, catalog.SourceSnap, catalog.SourceGitHub,
 	catalog.SourceCodeberg, catalog.SourceCOPR}
 
@@ -41,7 +41,8 @@ type Choice struct {
 // Choose picks a listing of app that this system can install. If want is set, only that source is
 // considered.
 //
-// Verified listings come first, then InstallOrder: Flathub (sandboxed, no restart), the distribution's own
+// Verified listings come first, then InstallOrder: Flathub (sandboxed, no restart), the Flatpak repositories
+// the user added (sandboxed, but nobody uas knows reviews them), the distribution's own
 // packages, Homebrew, the Snap Store, then release downloads, then anything that needs a restart (layering
 // from Fedora and COPR on an image-based system), since that can hold up system updates.
 func Choose(app *catalog.App, sys System, want catalog.SourceID) (Choice, error) {
@@ -87,6 +88,8 @@ func Choose(app *catalog.App, sys System, want catalog.SourceID) (Choice, error)
 		reason = "the only one of its sources this system supports"
 	case best.Verified:
 		reason = "verified publisher on " + best.Source.Name()
+	case best.Source == catalog.SourceFlatpakRepo && best.Remote != nil:
+		reason = "it's from " + best.Remote.Label() + ", a Flatpak repository you added, and runs sandboxed"
 	case !sys.layered(best.Source) &&
 		slices.ContainsFunc(candidates, func(l catalog.Listing) bool { return sys.layered(l.Source) }):
 		reason = best.Source.Name() + " installs without a restart"
@@ -128,6 +131,14 @@ func Traits(l catalog.Listing, sys System) []string {
 		}
 		t = append(t, "Runs in a sandbox, with the permissions it declares",
 			"Installs and updates without a restart")
+	case catalog.SourceFlatpakRepo:
+		where := "a Flatpak repository on this system"
+		if l.Remote != nil {
+			where = l.Remote.Label() + " (" + l.Remote.URL + "), a Flatpak repository on this system"
+		}
+		t = append(t, "From "+where+"; uas didn't vet it and has no trust score for it",
+			"Flatpak checks every download against the repository's signing key",
+			"Runs in a sandbox, with the permissions it declares", "Installs and updates without a restart")
 	case catalog.SourceHomebrew:
 		t = append(t, "Built by Homebrew from a formula its maintainers review",
 			"Installs for your user only, without a restart or changes to the system",
@@ -193,7 +204,7 @@ type Alternative struct {
 func Alternatives(app *catalog.App, sys System, chosen catalog.Listing) []Alternative {
 	var alts []Alternative
 	for _, l := range app.Listings {
-		if l.Source == chosen.Source && l.Ref == chosen.Ref {
+		if l.Source == chosen.Source && l.Ref == chosen.Ref && sameRemote(l.Remote, chosen.Remote) {
 			continue
 		}
 		alts = append(alts, Alternative{Listing: l, Because: because(l, chosen, sys)})
@@ -236,10 +247,22 @@ func because(l, chosen catalog.Listing, sys System) string {
 		return chosen.Source.Name() + " is preferred where both have it"
 	case (l.Source == catalog.SourceHomebrew || l.Source.Distribution()) && chosen.Source == catalog.SourceFlathub:
 		return "it isn't sandboxed"
+	case l.Source == catalog.SourceFlatpakRepo && chosen.Source == catalog.SourceFlathub:
+		return "Flathub reviews the apps it publishes; uas knows nothing about this repository's"
+	case l.Source == catalog.SourceFlatpakRepo && chosen.Source == catalog.SourceFlatpakRepo:
+		return "you picked " + chosen.SourceName()
 	case l.Source == catalog.SourceFlathub && chosen.Verified && !l.Verified:
 		return chosen.Source.Name() + " has a verified publisher and Flathub's isn't"
 	case l.Source == catalog.SourceFlathub:
 		return "you picked " + chosen.Source.Name()
 	}
 	return chosen.Source.Name() + " ranks higher on this system"
+}
+
+// sameRemote reports whether two listings' repositories are the same (or both have none).
+func sameRemote(a, b *catalog.FlatpakRemote) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Name == b.Name && a.Scope == b.Scope
 }

@@ -104,6 +104,7 @@ func (a *App) settingsPage(ctx *ui.Context, info catalog.BuildInfo) ui.Element {
 		page := pageBody(listMaxWidth).Gap(space8).
 			Child(pageHeader(ctx, "Settings", "How uas installs apps, and what it found on this system.", nil)).
 			Child(section(sectionHeader(ctx, "Installing", ""), install)).
+			Child(a.reposSection(ctx)).
 			Child(section(sectionHeader(ctx, "Updates", ""), checks)).
 			Child(cat).
 			Child(system).

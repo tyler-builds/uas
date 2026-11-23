@@ -40,6 +40,9 @@ func (a InstalledApp) Matches(l catalog.Listing) bool {
 	if a.Source != l.Source {
 		return false
 	}
+	if l.Remote != nil && (a.Origin != l.Remote.Name || a.Scope != l.Remote.Scope) {
+		return false // the same app from another of the user's repositories
+	}
 	return a.Ref == l.Ref || (l.Package != "" && a.Package == l.Package)
 }
 
@@ -97,6 +100,9 @@ type AvailableUpdate struct {
 	Ref     string `json:"ref"`
 	Scope   string `json:"scope"`
 	Version string `json:"version,omitempty"`
+	// Source is the installed app's source, when a backend's apps come from more than one (Flatpak's, from
+	// Flathub and the repositories the user added); empty means the backend's own.
+	Source catalog.SourceID `json:"source,omitempty"`
 }
 
 // UpdateChecker is implemented by backends that can tell which installed apps have updates. Backends

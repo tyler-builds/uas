@@ -11,6 +11,7 @@ immutable system, and explains how far each source can be trusted.
 | Source | Install method | Root? | Reboot? |
 | --- | --- | --- | --- |
 | Flathub | `flatpak`, user scope by default | No (system scope: Flatpak's polkit prompt) | No |
+| Other Flatpak repositories (client side) | `flatpak`, in the repository's installation | No (system: polkit) | No |
 | Homebrew | `brew` | No | No |
 | GitHub releases | AppImage to home dir, `.flatpak` bundle, `.rpm` via rpm-ostree | Only for `.rpm` | Only for `.rpm` |
 | Fedora repos | `rpm-ostree install` (layering) | rpm-ostree's polkit prompt | Yes |
@@ -385,7 +386,11 @@ type Backend interface {
   **Permissions** (`permissions.go`): an installed app's page lists what it may reach outside its sandbox
   (network, all files, home folder, Downloads, all devices, sound, Bluetooth, X11), read from
   `flatpak info --show-permissions` (the manifest with every override applied), with the ones the user changed
-  read from `flatpak override --user --show`. A switch adds a user override (`--share`/`--unshare`,
+  read from `flatpak override --user --show`. The same backend installs from the other Flatpak repositories the
+  user added (see "Flatpak repositories besides Flathub" below): `Installed` puts an app whose origin is
+  `flathub` under Flathub and every other origin (another repository, `flathub-beta`, or the `<app>-origin`
+  remote Flatpak adds for a bundle file) under `flatpak-repo`, and `Updates` names the source of each update,
+  so both sources update and remove the same way. A switch adds a user override (`--share`/`--unshare`,
   `--filesystem`/`--nofilesystem` and so on), which applies in every installation and needs no password; Reset
   runs `flatpak override --user --reset`. These are the files Flatseal edits, so the two agree. Access that
   comes with a broader one (Downloads with the home folder) is shown on but can't be switched off alone.
@@ -402,7 +407,7 @@ type Backend interface {
   and an update that changes the bundle's branch removes the old one. `.rpm` files from releases are in the
   catalog but not installable. Releases that ship only `.zip` or `.tar.gz` files are left out: of 482
   popular repos found that way, nearly all were command-line tools and servers, which Homebrew covers.
-- **appimage (added files):** `uas add <file>` and Installed's Add AppImage button take an AppImage the user
+- **appimage (added files):** `uas add <file>` and Installed's Install from file button take an AppImage the user
   downloaded, like Gear Lever. uas reads it without running it, including the update information that
   appimagetool embeds in the runtime's `.upd_info` section. If the catalog has the app as a GitHub AppImage,
   found by the repo the update information names, or by the app's ID when it names none, the file becomes that
@@ -512,6 +517,84 @@ takes over and `from_url` is cleared at the next update. Installed lists it with
 and opens its page; exports carry `from_url`, and a restore reads such an app from its repo again (older
 versions of uas list it as not in the catalog). Codeberg links open catalog apps only: Codeberg publishes no
 checksums, so an app read from it now would have nothing to check the download against.
+
+### Flatpak repositories besides Flathub
+
+`flatpak/remotes.go`, `flatpak/keyfile.go`, `session/repos.go`. Some apps are published only from their
+developer's own Flatpak repository (Ladybird, from `flatpak.ladybird.org`), which the catalog never has.
+**Flatpak's own list of remotes is the record**: uas keeps no list in `settings.json`, so a repository added
+with `flatpak`, GNOME Software or a `.flatpakref` shows up in uas, and one removed elsewhere is gone from it.
+`Session.Repositories` lists the enabled remotes of the user and system installations (`flatpak remotes
+--<scope> --columns=...`, tab-separated, since `--json` is newer than Ubuntu 24.04's Flatpak) except Flathub
+(by name or address) and the `no-enumerate` remotes Flatpak adds for bundle files.
+
+**Their apps** come from each remote's AppStream data, which Flatpak keeps under the installation
+(`<dir>/appstream/<remote>/<arch>/active/appstream.xml.gz`, with icons beside it; `$FLATPAK_USER_DIR` and
+`$FLATPAK_SYSTEM_DIR` are honoured). Data never fetched is fetched once per session (`flatpak update
+--appstream --<scope> <remote>`, 30 s at most); data older than a day is fetched again in the background for
+next time; a remote with none is listed with `flatpak remote-ls`, which gives names and versions only. The
+data is parsed with the indexer's AppStream reader into listings of `catalog.SourceFlatpakRepo` that carry the
+remote (`Listing.Remote`: name, title, address, installation). Nothing in it is trusted: only desktop and
+console apps with an `app/` ref for this architecture that passes `refPattern` are kept, links and screenshots
+must be https, text is flattened to one line, the icon is Flatpak's cached copy (a `file://` URL) or an https
+one, and a listing is never Verified, whatever `flathub::verification` the data claims. They have **no trust
+score and no stats**: the app page shows "Trust score: Not vetted" and, for an app only the repositories have,
+a "Not in uas's catalog" notice naming the repository; the install notes name it with its address, and
+Install always asks first, like GitHub's.
+
+Search (`Session.Search`, CLI and desktop) adds them to the catalog's results: an app the catalog has too (by
+Flatpak ID, from its Flathub refs or its ID) gets the repository as another source, and its page offers both
+in the source picker (`withRepos`; Flathub stays the recommendation, `recommend.InstallOrder` puts the user's
+repositories right after it). Apps only the repositories have are results of their own, ID
+`flatpak-repo:<flatpak id>` (`ResolveApp` also finds them by Flatpak ID or a name only one has). Installing
+uses the repository's installation, whatever the scope setting, after making sure Flathub is there too, since
+that is where most such apps' runtimes come from: `flatpak install --<scope> --noninteractive -- <remote>
+<ref>`. Update and remove are Flathub's (`flatpak update|uninstall --<scope> <ref>`); `Updates` covers every
+remote already, and an update's version, when Flatpak's local data is stale, comes from the repository's
+AppStream data rather than the catalog. An installed copy matches a listing only from the same remote and
+installation.
+
+**Adding one** (Settings → Flatpak repositories → Add repository, `uas repos add`, or a `.flatpakrepo` or
+`.flatpakref` given to Install from file) takes a link to a `.flatpakrepo` file (https only, redirects only
+to https, 256 KB at most) or the file. uas reads the GLib key file itself (`flatpak.ParseRepoFile`): groups,
+keys, escapes; refused for anything that isn't one (not UTF-8, a stray line, a key given twice). The address
+must be https with no user name or whitespace, and a **signing key is required** (`GPGKey`, base64 of an
+OpenPGP public key packet): a file without one is refused rather than added with `--no-gpg-verify`, and so is a
+plain repository address, which has no key. Only the checked fields (title, address, comment, description,
+homepage, icon, key) are written to a new `.flatpakrepo` that `flatpak remote-add --<scope> --from -- <name>
+<file>` reads; `Filter`, `Authenticator*`, `CollectionID` and the rest never reach Flatpak. The name is the one
+the file suggests, else its file name, else its title, numbered if another remote has it
+(`[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`); a repository with the same address in that installation is reused instead.
+It goes into the installation of the Flatpak scope setting. The user sees the title, address, name and
+installation, and that uas didn't vet it, and confirms (CLI: `-y` skips the question).
+
+**Removing one** (`Session.RemoveRepository`) is refused while anything is installed from it (`flatpak list
+--<scope> --all --columns=ref,name,origin`): the error and the desktop dialog name what is, so no app is left
+without the repository it updates from. Flathub can't be removed from uas.
+
+**Backups.** An exported app of `flatpak-repo` carries its repository (`repo`: name, title, address, and the
+key Flatpak keeps as `<dir>/repo/<remote>.trustedkeys.gpg`, base64), unless the remote is a bundle's or has no
+signature checks. Restoring checks those fields as a `.flatpakrepo`'s, reuses a remote with the same address,
+or adds it (the restore plan says so, with the address) before installing. An app installed from a bundle file
+is listed for the user to install again. Older versions of uas list such apps as not in the catalog.
+
+### Installing from a file
+
+`session/files.go`. Installed → Install from file (also on the empty search page) and `uas add <file|link>`
+take four kinds of file, told apart by name and, failing that, by how the file starts: an **AppImage** (Add
+AppImage, as before, added at once), a **Flatpak bundle** (`.flatpak`), a **`.flatpakref`** and a
+**`.flatpakrepo`** (both also as https links). `PlanFile` reads the file and says what installing it does,
+without changing anything; the dialog (or the CLI, before its question) shows it:
+
+- **`.flatpakref`:** the app (ID and branch; `IsRuntime=true` is refused, and the ID and branch are checked like
+  refs) and the repository it adds, by title, address and name, checked as a `.flatpakrepo`'s. If the file
+  names a runtime repository other than Flathub, uas says it adds only Flathub. Installing adds the repository
+  (or reuses one with the same address) and installs the app from it, through the same path as an app page.
+- **`.flatpakrepo`:** adds the repository, as Settings does.
+- **Bundle:** its ref is read from the header (`flatpak.BundleRef`, shared with GitHub bundles), and it must
+  be for this architecture. `flatpak install --<scope> --noninteractive --bundle -- <file>` installs it, after
+  Flathub for its runtime. A bundle is no repository uas reads, so the dialog says it gets no updates. It is the
+  one case without a signature uas checks, since the user picked the file.
 
 ### Background update checks
 
@@ -891,10 +974,10 @@ platform, backends, install and remove, catalog). Pages:
   the description as Markdown; license and links.
 - **Installed:** everything installed from every source, matched to the catalog for icons and app pages, with
   Update (not for layered packages, which update with the system) and Remove.
-- **Settings:** Flatpak scope, the catalog's build and per-source status with a manual refresh, what the
-  system supports, and the privacy statement.
+- **Settings:** Flatpak scope, the Flatpak repositories besides Flathub (add, remove), the catalog's build and
+  per-source status with a manual refresh, what the system supports, and the privacy statement.
 
-GitHub, COPR and Fedora installs ask first in an alert dialog that repeats the notes and the trust panel;
+GitHub, COPR, Fedora and other Flatpak repositories' installs ask first in an alert dialog that repeats the notes and the trust panel;
 removals always ask. Jobs run in the background with progress in the page and in a toast. Images are cached in
 `~/.cache/uas/images`. At start the app checks for a newer catalog in the background and switches to it.
 

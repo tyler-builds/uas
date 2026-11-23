@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,33 +14,10 @@ import (
 	"github.com/tyler-builds/uas/internal/client/state"
 )
 
-// bundleRefPattern finds the ref a Flatpak bundle installs, which its header spells out near the start:
-// app/org.example.App/x86_64/stable.
-var bundleRefPattern = regexp.MustCompile(`app/[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+/(?:x86_64|aarch64)/[A-Za-z0-9][A-Za-z0-9._-]*`)
-
 var refAppID = regexp.MustCompile(`^app/([^/]+)/`)
 
-// bundleHeader is how much of a bundle is searched for its ref.
-const bundleHeader = 64 << 10
-
 // bundleRef reads the ref of the app a Flatpak bundle file installs.
-func bundleRef(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	head := make([]byte, bundleHeader)
-	n, err := io.ReadFull(f, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return "", err
-	}
-	ref := bundleRefPattern.Find(head[:n])
-	if ref == nil {
-		return "", errors.New("not a Flatpak bundle: no app ref in its header")
-	}
-	return string(ref), nil
-}
+func bundleRef(path string) (string, error) { return flatpak.BundleRef(path) }
 
 // installBundle installs a Flatpak bundle from a release for the user. Flatpak fetches the runtime it needs
 // from Flathub, which is added as a user remote first if missing. When a new version's bundle has another
@@ -91,7 +67,7 @@ func (b *Backend) installBundle(ctx context.Context, l catalog.Listing, a catalo
 
 // uninstallBundle removes an app installed from a bundle. Its data in ~/.var/app is kept.
 func (b *Backend) uninstallBundle(ctx context.Context, ref string, progress func(backend.Progress)) error {
-	if !bundleRefPattern.MatchString(ref) || b.Runner == nil {
+	if !flatpak.ValidBundleRef(ref) || b.Runner == nil {
 		return fmt.Errorf("github: refusing to uninstall %q", ref)
 	}
 	report(progress, "Uninstalling "+ref)
