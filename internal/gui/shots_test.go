@@ -100,6 +100,17 @@ func TestShots(t *testing.T) {
 			a.goTo(view{page: pageSettings})
 			a.repoAdd.Set(&repoAdding{text: "https://flatpak.ladybird.org/ladybird.flatpakrepo"})
 		}, 900, "", 0},
+		// A repository's own address, which isn't enough: what uas needs instead.
+		{"repo-add-error", func(a *App) {
+			useRepos(t, a, false, false)
+			a.goTo(view{page: pageSettings})
+			src := "https://flatpak.ladybird.org/repo/"
+			_, err := a.s.ReadRepository(context.Background(), src)
+			if err == nil {
+				t.Fatal("a repository's address was read as a .flatpakrepo")
+			}
+			a.repoAdd.Set(&repoAdding{text: src, err: errText(err)})
+		}, 900, "", 0},
 		{"repo-add", func(a *App) {
 			useRepos(t, a, false, false)
 			a.goTo(view{page: pageSettings})

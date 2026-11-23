@@ -502,9 +502,7 @@ func (s *Session) ReadRepository(ctx context.Context, src string) (RepoPlan, err
 		ref, rerr := flatpak.ParseRefFile(b)
 		if rerr != nil {
 			if isLink(src) && !hasKeyFileGroup(b) {
-				return RepoPlan{}, errors.New("that link isn't a .flatpakrepo file. uas needs the repository's " +
-					".flatpakrepo file, which carries the key its apps are signed with; the repository's website " +
-					"usually links to it")
+				return RepoPlan{}, errors.New("that link isn't a .flatpakrepo file. " + repoFileHint)
 			}
 			return RepoPlan{}, err
 		}
@@ -537,6 +535,13 @@ func (s *Session) AddRepository(ctx context.Context, p RepoPlan, progress func(b
 	return err
 }
 
+// repoFileHint says what uas needs to add a repository, for a link that isn't to it.
+const repoFileHint = "uas needs the repository's .flatpakrepo file, which carries the key its apps are signed " +
+	"with; the repository's website usually links to it. A repository's own address isn't enough."
+
+// linkTransport is how links to Flatpak files are fetched; nil is Go's default. Tests set it.
+var linkTransport http.RoundTripper
+
 // readSource reads a .flatpakrepo or .flatpakref from an https link or a file, with the file name it goes by.
 func readSource(ctx context.Context, src string) ([]byte, string, error) {
 	src = strings.TrimSpace(src)
@@ -555,7 +560,7 @@ func readSource(ctx context.Context, src string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	req.Header.Set("User-Agent", "uas")
-	client := &http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: linkTransport, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if r.URL.Scheme != "https" || len(via) > 5 {
 			return errors.New("the link redirects somewhere uas won't follow")
 		}
@@ -567,7 +572,14 @@ func readSource(ctx context.Context, src string) ([]byte, string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("%s: %s", u.Host, resp.Status)
+		lower := strings.ToLower(u.Path)
+		if strings.HasSuffix(lower, ".flatpakrepo") || strings.HasSuffix(lower, ".flatpakref") {
+			// Most likely a mistyped or moved link: the status says enough.
+			return nil, "", fmt.Errorf("%s answered %s: check the link", u.Host, resp.Status)
+		}
+		// Most likely the repository's own address, which serves no page and holds no key.
+		return nil, "", fmt.Errorf("%s answered %s, so that link isn't a .flatpakrepo file. %s", u.Host,
+			resp.Status, repoFileHint)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, flatpak.MaxKeyFile+1))
 	if err != nil {

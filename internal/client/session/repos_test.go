@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -343,5 +345,46 @@ func TestExportAndRestoreRepoApp(t *testing.T) {
 	}
 	if plan[0].Action != RestoreUnavailable || plan[1].Action != RestoreManual {
 		t.Errorf("plan = %+v", plan)
+	}
+}
+
+func TestReadRepositoryFromPlainAddress(t *testing.T) {
+	s, _ := repoSession(t)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/page/":
+			w.Write([]byte("<html>A repository</html>"))
+		case "/ok.flatpakrepo":
+			w.Write([]byte("[Flatpak Repo]\nUrl=https://flatpak.example.org/repo/\nGPGKey=" +
+				base64.StdEncoding.EncodeToString(repoKey) + "\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	linkTransport = srv.Client().Transport
+	defer func() { linkTransport = nil }()
+	ctx := context.Background()
+
+	// A repository's own address: the status, and what uas needs instead.
+	for _, path := range []string{"/repo/", "/page/"} {
+		_, err := s.ReadRepository(ctx, srv.URL+path)
+		if err == nil || !strings.Contains(err.Error(), ".flatpakrepo file, which carries the key") {
+			t.Errorf("%s: err = %v", path, err)
+		}
+		if path == "/repo/" && !strings.Contains(err.Error(), "404 Not Found") {
+			t.Errorf("%s: no status in %v", path, err)
+		}
+	}
+	// A mistyped link to a file: the status alone, which says enough.
+	_, err := s.ReadRepository(ctx, srv.URL+"/missing.flatpakrepo")
+	if err == nil || !strings.Contains(err.Error(), "404 Not Found") || strings.Contains(err.Error(), "carries the key") {
+		t.Errorf("missing file: err = %v", err)
+	}
+	if _, err := s.PlanFile(ctx, srv.URL+"/missing.flatpakref"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Errorf("uas add of a missing link: err = %v", err)
+	}
+	if p, err := s.ReadRepository(ctx, srv.URL+"/ok.flatpakrepo"); err != nil || p.Name != "ok" {
+		t.Errorf("a real file = %+v, %v", p, err)
 	}
 }
