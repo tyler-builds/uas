@@ -97,8 +97,9 @@ Every page starts with `pageHeader`: a title, a line about the page, and control
 
 ## Brand
 
-- **Logo:** a white isometric package on a teal tile, in [`internal/gui/brand/uas.svg`](../internal/gui/brand/uas.svg).
-  The app draws it with `ui.SVG` (`brandMark`), cropped to the tile. The same file, with its margin, is the
+- **Logo:** three rounded hexagon cells (teal `#12B394`, light teal `#4FE3C3`, yellow `#FFD24A`) on a
+  gunmetal `#1F2A2C` rounded tile, in [`internal/gui/brand/uas.svg`](../internal/gui/brand/uas.svg). The tile
+  fills the whole box, and the app draws the file as is with `ui.SVG` (`brandMark`). The same file is the
   desktop icon in [`packaging/linux`](../packaging/linux), next to the `.desktop` file.
 - **Font:** Inter (SIL Open Font License, [`internal/gui/fonts`](../internal/gui/fonts)), embedded and
   registered as the UI font in `cmd/uas/gui.go` (`gui.Fonts()`), so the app looks the same on every desktop.

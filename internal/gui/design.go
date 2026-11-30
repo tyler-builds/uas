@@ -5,7 +5,6 @@ package gui
 // docs/design.md.
 
 import (
-	"bytes"
 	_ "embed"
 	"fmt"
 	"strings"
@@ -273,13 +272,13 @@ func statusPill(ctx *ui.Context, ok bool, label string) ui.Element {
 		Child(ui.Text(label).FontSize(12).Semibold().TextColor(c))
 }
 
-// The uas logo, a package on a teal tile. brand/uas.svg is also the desktop icon, which keeps a margin
-// around the tile; in the app the tile fills the box.
+// The uas logo, three rounded hexagon cells (teal, light teal, yellow) on a gunmetal tile. brand/uas.svg is
+// the same file as the desktop icon; its tile fills the whole box, so the app draws it as is.
 //
 //go:embed brand/uas.svg
 var logoSVG []byte
 
-var logo = ui.MustSVG(bytes.Replace(logoSVG, []byte(`viewBox="0 0 128 128"`), []byte(`viewBox="8 8 112 112"`), 1))
+var logo = ui.MustSVG(logoSVG)
 
 // brandMark is the uas logo at size.
 func brandMark(_ *ui.Context, size float32) ui.Element {
