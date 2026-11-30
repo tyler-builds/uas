@@ -1,18 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2fd6c1"/>
-      <stop offset="1" stop-color="#0b6b63"/>
-    </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#tile)"/>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#shine)"/>
-  <rect x="8.5" y="8.5" width="111" height="111" rx="25.5" fill="none" stroke="#ffffff" stroke-opacity="0.18"/>
-  <path d="M64 31 L93 47.5 L64 64 L35 47.5 Z" fill="#ffffff"/>
-  <path d="M35 51.5 L62 67 L62 98 L35 82.5 Z" fill="#ffffff" fill-opacity="0.78"/>
-  <path d="M93 51.5 L66 67 L66 98 L93 82.5 Z" fill="#ffffff" fill-opacity="0.5"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="uas"><title>uas</title><rect width="512" height="512" rx="114" fill="#1F2A2C"/><g><path d="M146.9 249.2 Q166.0 238.2 185.1 249.2 L229.9 275.1 Q249.0 286.1 249.0 308.1 L249.0 359.9 Q249.0 381.9 229.9 392.9 L185.1 418.8 Q166.0 429.8 146.9 418.8 L102.1 392.9 Q83.0 381.9 83.0 359.9 L83.0 308.1 Q83.0 286.1 102.1 275.1 Z" fill="#12B394"/><path d="M326.9 249.2 Q346.0 238.2 365.1 249.2 L409.9 275.1 Q429.0 286.1 429.0 308.1 L429.0 359.9 Q429.0 381.9 409.9 392.9 L365.1 418.8 Q346.0 429.8 326.9 418.8 L282.1 392.9 Q263.0 381.9 263.0 359.9 L263.0 308.1 Q263.0 286.1 282.1 275.1 Z" fill="#4FE3C3"/><path d="M236.9 93.2 Q256.0 82.2 275.1 93.2 L319.9 119.1 Q339.0 130.1 339.0 152.1 L339.0 203.9 Q339.0 225.9 319.9 236.9 L275.1 262.8 Q256.0 273.8 236.9 262.8 L192.1 236.9 Q173.0 225.9 173.0 203.9 L173.0 152.1 Q173.0 130.1 192.1 119.1 Z" fill="#FFD24A"/></g></svg>
