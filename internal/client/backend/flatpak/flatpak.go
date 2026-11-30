@@ -1,8 +1,10 @@
-// Package flatpak installs Flathub apps with the flatpak command.
+// Package flatpak installs Flatpak apps with the flatpak command: Flathub's, and those of the other
+// repositories (remotes) the user has added.
 package flatpak
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -36,6 +38,11 @@ type Backend struct {
 	// Exclude, if set, returns the IDs of apps another backend accounts for (bundles from GitHub releases),
 	// which are left out of Installed and Updates.
 	Exclude func() map[string]bool
+	// Arch is the machine's architecture as Flatpak names it ("x86_64"), for refs and AppStream data.
+	Arch string
+	// UserDir and SystemDir are the installations' folders, where Flatpak keeps each remote's AppStream data
+	// and key. Empty means where Flatpak keeps them (see dir); tests set them.
+	UserDir, SystemDir string
 }
 
 func (b *Backend) excluded() map[string]bool {
@@ -45,15 +52,48 @@ func (b *Backend) excluded() map[string]bool {
 	return b.Exclude()
 }
 
-// Source implements backend.Backend.
+// Source implements backend.Backend. The backend also installs the listings of catalog.SourceFlatpakRepo,
+// from the other repositories the user has added.
 func (b *Backend) Source() catalog.SourceID { return catalog.SourceFlathub }
 
 // Supports implements backend.Backend.
 func (b *Backend) Supports(l catalog.Listing) bool {
-	return l.Source == catalog.SourceFlathub && refPattern.MatchString(l.Ref)
+	switch l.Source {
+	case catalog.SourceFlathub:
+		return refPattern.MatchString(l.Ref)
+	case catalog.SourceFlatpakRepo:
+		_, err := checkRepoListing(l)
+		return err == nil
+	}
+	return false
 }
 
-// Installed implements backend.Backend. It lists apps from every installation, user and system.
+// checkRepoListing checks a listing from a repository the user added, and returns the option that selects
+// the installation the repository is in.
+func checkRepoListing(l catalog.Listing) (string, error) {
+	r := l.Remote
+	switch {
+	case r == nil:
+		return "", errors.New("flatpak: the listing names no repository")
+	case !ValidRemoteName(r.Name):
+		return "", fmt.Errorf("flatpak: refusing repository name %q", r.Name)
+	case !refPattern.MatchString(l.Ref):
+		return "", fmt.Errorf("flatpak: refusing malformed ref %q", l.Ref)
+	}
+	return scopeFlag(r.Scope)
+}
+
+// SourceOf is the source of an app Flatpak installed from origin: Flathub, or a repository the user added,
+// which includes the remote Flatpak adds for an app installed from a bundle file.
+func SourceOf(origin string) catalog.SourceID {
+	if origin == FlathubRemote {
+		return catalog.SourceFlathub
+	}
+	return catalog.SourceFlatpakRepo
+}
+
+// Installed implements backend.Backend. It lists apps from every installation, user and system, and from
+// every remote: Flathub's apps under catalog.SourceFlathub, the others under catalog.SourceFlatpakRepo.
 func (b *Backend) Installed(ctx context.Context) ([]backend.InstalledApp, error) {
 	out, err := b.Runner.Run(ctx, b.Path,
 		[]string{"list", "--app", "--columns=application,ref,name,version,origin,installation"}, nil)
@@ -72,7 +112,7 @@ func (b *Backend) Installed(ctx context.Context) ([]backend.InstalledApp, error)
 			ref = "app/" + ref
 		}
 		apps = append(apps, backend.InstalledApp{
-			Source: catalog.SourceFlathub, Ref: ref, AppID: f[0], Name: f[2], Version: f[3], Origin: f[4],
+			Source: SourceOf(f[4]), Ref: ref, AppID: f[0], Name: f[2], Version: f[3], Origin: f[4],
 			Scope: f[5],
 		})
 	}
@@ -86,10 +126,10 @@ func (b *Backend) Updates(ctx context.Context) ([]backend.AvailableUpdate, error
 	// Flatpak reads an update's version from its local copy of the remote's AppStream data, which it refreshes
 	// only now and then. Until it does, an update shows as the installed version, or an older one; such a
 	// version is left out, for the caller to fill in from a fresher source.
-	installed := map[string]string{}
+	installed := map[string]backend.InstalledApp{}
 	if apps, err := b.Installed(ctx); err == nil {
 		for _, a := range apps {
-			installed[a.Scope+" "+a.Ref] = a.Version
+			installed[a.Scope+" "+a.Ref] = a
 		}
 	}
 	var ups []backend.AvailableUpdate
@@ -111,10 +151,15 @@ func (b *Backend) Updates(ctx context.Context) ([]backend.AvailableUpdate, error
 				ref = "app/" + ref
 			}
 			version := f[2]
-			if v, ok := installed[scope+" "+ref]; ok && notNewer(version, v) {
+			in, ok := installed[scope+" "+ref]
+			if ok && notNewer(version, in.Version) {
 				version = ""
 			}
-			ups = append(ups, backend.AvailableUpdate{Ref: ref, Scope: scope, Version: version})
+			src := catalog.SourceFlathub
+			if ok {
+				src = in.Source
+			}
+			ups = append(ups, backend.AvailableUpdate{Ref: ref, Scope: scope, Version: version, Source: src})
 		}
 	}
 	if len(errs) == 2 {
@@ -124,8 +169,21 @@ func (b *Backend) Updates(ctx context.Context) ([]backend.AvailableUpdate, error
 }
 
 // Install implements backend.Backend. In user scope it first adds Flathub as a user remote if needed, which
-// needs no password.
+// needs no password. An app from a repository the user added installs into that repository's installation,
+// with Flathub added there too, since that is where most such apps' runtimes come from.
 func (b *Backend) Install(ctx context.Context, l catalog.Listing, progress func(backend.Progress)) error {
+	if l.Source == catalog.SourceFlatpakRepo {
+		scope, err := checkRepoListing(l)
+		if err != nil {
+			return err
+		}
+		if err := b.ensureFlathub(ctx, scope, progress); err != nil {
+			return err
+		}
+		report(progress, "Installing "+l.Ref+" from "+l.Remote.Name)
+		return b.runWithProgress(ctx, []string{"install", scope, "--noninteractive", "--", l.Remote.Name, l.Ref},
+			progress)
+	}
 	if l.Source != catalog.SourceFlathub {
 		return backend.ErrWrongSource
 	}
@@ -164,13 +222,22 @@ func (b *Backend) Remove(ctx context.Context, a backend.InstalledApp, progress f
 }
 
 func (b *Backend) checkInstalled(a backend.InstalledApp) (string, error) {
-	if a.Source != catalog.SourceFlathub {
+	if a.Source != catalog.SourceFlathub && a.Source != catalog.SourceFlatpakRepo {
 		return "", backend.ErrWrongSource
 	}
 	if !refPattern.MatchString(a.Ref) {
 		return "", fmt.Errorf("flatpak: refusing malformed ref %q", a.Ref)
 	}
 	return scopeFlag(a.Scope)
+}
+
+// EnsureFlathub adds the Flathub remote to the installation of scope ("user" or "system") if it is missing.
+func (b *Backend) EnsureFlathub(ctx context.Context, scope string, progress func(backend.Progress)) error {
+	flag, err := scopeFlag(scope)
+	if err != nil {
+		return err
+	}
+	return b.ensureFlathub(ctx, flag, progress)
 }
 
 // ensureFlathub adds the Flathub remote to the installation if it is missing.

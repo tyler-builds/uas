@@ -205,17 +205,18 @@ func segmented(ctx *ui.Context, chips ...ui.Element) *ui.DivElement {
 type tint struct{ onDark, onLight string }
 
 var sourceTints = map[catalog.SourceID]tint{
-	catalog.SourceFlathub:  {"#7aa7ff", "#2459c7"},
-	catalog.SourceFedora:   {"#a99bff", "#5b45d9"},
-	catalog.SourceHomebrew: {"#fbbf4a", "#a15c00"},
-	catalog.SourceCOPR:     {"#fb7185", "#be123c"},
-	catalog.SourceGitHub:   {"#b4bac6", "#4b5262"},
-	catalog.SourceCodeberg: {"#60a5fa", "#1d4ed8"},
-	catalog.SourceDebian:   {"#f472b6", "#be185d"},
-	catalog.SourceUbuntu:   {"#fb923c", "#c2410c"},
-	catalog.SourceArch:     {"#38bdf8", "#0369a1"},
-	catalog.SourceSnap:     {"#a3e635", "#4d7c0f"},
-	catalog.SourceAppImage: {"#5eead4", "#0f766e"},
+	catalog.SourceFlathub:     {"#7aa7ff", "#2459c7"},
+	catalog.SourceFedora:      {"#a99bff", "#5b45d9"},
+	catalog.SourceHomebrew:    {"#fbbf4a", "#a15c00"},
+	catalog.SourceCOPR:        {"#fb7185", "#be123c"},
+	catalog.SourceGitHub:      {"#b4bac6", "#4b5262"},
+	catalog.SourceCodeberg:    {"#60a5fa", "#1d4ed8"},
+	catalog.SourceDebian:      {"#f472b6", "#be185d"},
+	catalog.SourceUbuntu:      {"#fb923c", "#c2410c"},
+	catalog.SourceArch:        {"#38bdf8", "#0369a1"},
+	catalog.SourceSnap:        {"#a3e635", "#4d7c0f"},
+	catalog.SourceAppImage:    {"#5eead4", "#0f766e"},
+	catalog.SourceFlatpakRepo: {"#94a3b8", "#475569"},
 }
 
 // sourceTips explain each source in a sentence or two.
@@ -241,6 +242,9 @@ var sourceTips = map[catalog.SourceID]string{
 		"its page shows a trust score",
 	catalog.SourceAppImage: "An AppImage you added from a file. uas updates it from where the AppImage says, " +
 		"if it says, and checks each download's checksum",
+	catalog.SourceFlatpakRepo: "From a Flatpak repository on this system besides Flathub, such as one a " +
+		"developer publishes. Its apps run in a sandbox and Flatpak checks their signatures, but uas didn't " +
+		"vet the repository and has no trust score or install counts for it",
 }
 
 func tintColor(ctx *ui.Context, t tint) ui.Color {

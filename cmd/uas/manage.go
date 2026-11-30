@@ -87,7 +87,7 @@ func runInstall(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	fmt.Printf("%s %s from %s", app.Name, l.Version, l.Source)
+	fmt.Printf("%s %s from %s", app.Name, l.Version, l.SourceName())
 	if l.Verified {
 		fmt.Print(", verified publisher")
 		if l.VerifiedAs != "" {
@@ -142,28 +142,90 @@ func runInstall(ctx context.Context, args []string) error {
 	return nil
 }
 
-// runAdd adds a downloaded AppImage.
+// runAdd installs a downloaded file: an AppImage, a Flatpak bundle, a .flatpakref or a .flatpakrepo.
 func runAdd(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("add", flag.ContinueOnError)
 	catalogPath := catalogFlag(fs)
+	scope := fs.String("scope", "", "Flatpak scope: user or system (default from settings)")
+	yes := fs.Bool("y", false, "do not ask for confirmation (Flatpak files)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `usage: uas add [-y] [-scope s] <file|link>
+
+  file.AppImage     uas moves it into its folder, adds it to your app menu and keeps it updated
+                    when the AppImage says where its updates come from
+  file.flatpak      a Flatpak bundle: installed as it is; it gets no updates
+  file.flatpakref   an app in a Flatpak repository: adds the repository and installs the app
+  file.flatpakrepo  a Flatpak repository: adds it, and its apps show up in search
+
+.flatpakref and .flatpakrepo files can also be https links. uas shows what it will do and asks first.
+
+`)
+		fs.PrintDefaults()
+	}
 	files, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(files) != 1 {
-		return errors.New("add: give exactly one AppImage file")
+		return errors.New("add: give exactly one file (or a link to a .flatpakref or .flatpakrepo)")
 	}
-	e, err := session.Load(ctx, "", *catalogPath)
+	e, err := session.Load(ctx, *scope, *catalogPath)
 	if err != nil {
 		return err
 	}
+	plan, err := e.PlanFile(ctx, files[0])
+	if err != nil {
+		return err
+	}
+	if plan.Kind == session.FileAppImage {
+		p := newProgressPrinter()
+		app, err := e.AddAppImage(ctx, files[0], p.report)
+		p.done()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Added %s. Remove it with \"uas remove %s\".\n", app.Name, app.AppID)
+		return nil
+	}
+	if plan.Kind == session.FileRepo && plan.Repo.Existing != "" {
+		fmt.Println(plan.Notes[0])
+		return nil
+	}
+	if plan.Installed {
+		fmt.Printf("%s is already installed. Update it with \"uas update %s\".\n", plan.Name, plan.AppID)
+		return nil
+	}
+	if plan.Repo != nil && plan.Repo.Existing == "" {
+		printRepoPlan(os.Stdout, *plan.Repo)
+		fmt.Println()
+	}
+	for _, n := range plan.Notes {
+		fmt.Println(n)
+	}
+	if !*yes {
+		q := "Install?"
+		switch {
+		case plan.Kind == session.FileRepo:
+			q = "Add this repository?"
+		case plan.Repo != nil && plan.Repo.Existing == "":
+			q = "Add the repository and install " + plan.Name + "?"
+		}
+		ok, err := confirm(q)
+		if err != nil || !ok {
+			return err
+		}
+	}
 	p := newProgressPrinter()
-	app, err := e.AddAppImage(ctx, files[0], p.report)
+	app, err := e.InstallFile(ctx, plan, p.report)
 	p.done()
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Added %s. Remove it with \"uas remove %s\".\n", app.Name, app.AppID)
+	if plan.Kind == session.FileRepo {
+		fmt.Printf("Added %s. Its apps show up in \"uas search\".\n", plan.Repo.Name)
+		return nil
+	}
+	fmt.Printf("Installed %s. Remove it with \"uas remove %s\".\n", plan.Name, app.AppID)
 	return nil
 }
 
@@ -266,7 +328,11 @@ func runList(ctx context.Context, w io.Writer, args []string) error {
 		if a.Pending {
 			scope += " (after restart)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", truncate(a.Name, 30), a.AppID, a.Version, a.Origin, scope)
+		origin := a.Origin
+		if a.Source == catalog.SourceFlatpakRepo && strings.HasSuffix(origin, "-origin") {
+			origin = "bundle file" // the remote Flatpak adds for an app installed from a bundle
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", truncate(a.Name, 30), a.AppID, a.Version, origin, scope)
 	}
 	return tw.Flush()
 }

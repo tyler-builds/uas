@@ -49,8 +49,10 @@ func (s *Session) AppForLink(ctx context.Context, db *catalog.DB, link fromurl.L
 }
 
 // ResolveApp finds an app by what a person or a page names it with: an app ID, ref or package name the
-// catalog knows (see catalog.DB.Resolve), a link to the app's repo (see AppForLink), or the ID of an app
-// read from its repo ("github:owner/name", see catalog.LiveApp).
+// catalog knows (see catalog.DB.Resolve), a link to the app's repo (see AppForLink), the ID of an app
+// read from its repo ("github:owner/name", see catalog.LiveApp), or the ID or name of an app in a Flatpak
+// repository the user added ("flatpak-repo:org.ladybird.Ladybird", see catalog.FlatpakRepoAppID). A catalog
+// app that those repositories have too comes with their listings.
 func (s *Session) ResolveApp(ctx context.Context, db *catalog.DB, id string) (*catalog.App, error) {
 	if fromurl.IsLink(id) {
 		link, err := fromurl.Parse(id)
@@ -59,12 +61,28 @@ func (s *Session) ResolveApp(ctx context.Context, db *catalog.DB, id string) (*c
 		}
 		return s.AppForLink(ctx, db, link)
 	}
+	if fid, ok := strings.CutPrefix(id, string(catalog.SourceFlatpakRepo)+":"); ok {
+		// The catalog may have gained the app since its page was opened.
+		if app, err := db.Resolve(ctx, fid); err == nil && app.Kind.App() {
+			return s.withRepos(ctx, app), nil
+		}
+		if app, ok := s.repoAppByID(ctx, id); ok {
+			return app, nil
+		}
+		return nil, fmt.Errorf("%s: %w (none of your Flatpak repositories has it)", fid, catalog.ErrNotFound)
+	}
 	app, err := db.Resolve(ctx, id)
-	if err == nil || !errors.Is(err, catalog.ErrNotFound) {
+	if err == nil {
+		return s.withRepos(ctx, app), nil
+	}
+	if !errors.Is(err, catalog.ErrNotFound) {
 		return app, err
 	}
 	if link, ok := liveLink(id); ok {
 		return s.AppForLink(ctx, db, link)
+	}
+	if app, ok := s.repoAppByID(ctx, id); ok {
+		return app, nil
 	}
 	return nil, err
 }

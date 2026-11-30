@@ -32,7 +32,12 @@ type removal struct {
 }
 
 // listingKey identifies a listing among an app's listings.
-func listingKey(l catalog.Listing) string { return string(l.Source) + "|" + l.Ref }
+func listingKey(l catalog.Listing) string {
+	if r := l.Remote; r != nil {
+		return string(l.Source) + "|" + r.Scope + "/" + r.Name + "|" + l.Ref
+	}
+	return string(l.Source) + "|" + l.Ref
+}
 
 // detailMaxWidth is how wide an app page grows.
 const detailMaxWidth = 1240
@@ -85,6 +90,9 @@ func (a *App) detailPage(ctx *ui.Context, id string) ui.Element {
 		page = page.Child(a.detailHeader(ctx, app, available, chosen, listing, chooseErr))
 		if app.Live() {
 			page = page.Child(a.liveNotice(ctx, app.Listings[0]))
+		}
+		if repoOnly(app) {
+			page = page.Child(repoNotice(app.Listings[0]))
 		}
 		page = page.Child(statsStrip(ctx, app, figures))
 
@@ -151,11 +159,12 @@ func (a *App) appQuery(ctx *ui.Context, id string) ui.QueryResult[*catalog.App] 
 	})
 }
 
-// installedFlatpak returns the Flatpak app ID of the app's installed Flathub copy, or "".
+// installedFlatpak returns the Flatpak app ID of the app's installed Flatpak copy (from Flathub or a
+// repository the user added), or "".
 func (a *App) installedFlatpak(ctx *ui.Context, app *catalog.App) string {
 	installed := ui.Query(ctx, "installed", a.s.Installed, ui.QueryStaleTime(30*time.Second))
 	for _, in := range installed.Data {
-		if in.Source != catalog.SourceFlathub {
+		if in.Source != catalog.SourceFlathub && in.Source != catalog.SourceFlatpakRepo {
 			continue
 		}
 		for _, l := range app.Listings {
@@ -322,6 +331,10 @@ func statsStrip(ctx *ui.Context, app *catalog.App, listing catalog.Listing) ui.E
 		}
 		stats = append(stats, stat{icons.ShieldCheck, fmt.Sprintf("%d / 100", listing.Trust.Score), "Trust score", c,
 			"How well kept the project is; see the breakdown below"})
+	case listing.Source == catalog.SourceFlatpakRepo:
+		// No score to show, and none made up: the repository is the user's choice, not one uas looked at.
+		stats = append(stats, stat{icons.ShieldAlert, "Not vetted", "Trust score", t.Warning,
+			"uas has no trust score for a repository you added, and no install counts"})
 	}
 	if len(app.Categories) > 0 {
 		// The source is in the side panel and the picker; the category rounds out the strip.
@@ -383,7 +396,10 @@ func (a *App) sidePanel(ctx *ui.Context, app *catalog.App, listing catalog.Listi
 	} else if listing.Source != "" {
 		src := ui.Div().Row().Align(ui.Center).Gap(6).
 			Child(sourceMark(ctx, listing.Source, 14, sourceColor(ctx, listing.Source))).
-			Child(value(listing.Source.Name()))
+			Child(value(listing.SourceName()))
+		if r := listing.Remote; r != nil {
+			src = src.Tooltip(r.URL + " (" + r.Name + ", " + scopeWords(r.Scope) + ")")
+		}
 		if a.liveReady(ctx, app, listing) {
 			src = src.Child(ui.Div().Shrink(0).Role(access.RoleImage).Label(liveLabel).Tooltip(liveTip).
 				Child(ui.Icon(icons.Zap).Size(14).Color(t.Success)))
@@ -627,7 +643,7 @@ func (a *App) whyPanel(ctx *ui.Context, app *catalog.App, listing catalog.Listin
 		t := ctx.Theme()
 		open := ui.Local(ctx, "open", false)
 		toggle := func(icon *icons.Icon) ui.Element {
-			return actionRow(ctx, icons.CircleQuestionMark, "Why "+listing.Source.Name()+"?", icon).
+			return actionRow(ctx, icons.CircleQuestionMark, "Why "+listing.SourceName()+"?", icon).
 				Role(access.RoleButton).OnClick(func() { open.Set(!open.Peek()) })
 		}
 		if !open.Get() {
@@ -656,7 +672,7 @@ func (a *App) whyPanel(ctx *ui.Context, app *catalog.App, listing catalog.Listin
 
 // listingLabel names a listing in the source picker.
 func listingLabel(l catalog.Listing) string {
-	parts := []string{sourceLabel(l.Source)}
+	parts := []string{l.SourceName()}
 	switch l.Source {
 	case catalog.SourceFedora, catalog.SourceDebian, catalog.SourceUbuntu:
 		// "fedora-45" is "Fedora 45", "ubuntu-24.04" "Ubuntu 24.04".
@@ -682,7 +698,8 @@ func listingLabel(l catalog.Listing) string {
 // requestInstall installs at once from reviewed sources, and asks first for the others.
 func (a *App) requestInstall(ctx *ui.Context, app *catalog.App, l catalog.Listing) {
 	switch l.Source {
-	case catalog.SourceGitHub, catalog.SourceCodeberg, catalog.SourceCOPR, catalog.SourceFedora:
+	case catalog.SourceGitHub, catalog.SourceCodeberg, catalog.SourceCOPR, catalog.SourceFedora,
+		catalog.SourceFlatpakRepo:
 		a.confirm.Set(&pending{app: app, listing: l})
 	default:
 		a.install(ctx, app, l)
@@ -804,13 +821,15 @@ func (a *App) confirmBox(ctx, appCtx *ui.Context, p *pending) ui.Element {
 		body = body.Child(trustPanel(ctx, l))
 	}
 	intent := ui.AlertDialogConfirm
-	if l.Live || (l.Trust != nil && (l.Trust.Score < 60 || len(l.Trust.Flags) > 0)) {
+	if l.Live || l.Source == catalog.SourceFlatpakRepo || (l.Trust != nil && (l.Trust.Score < 60 || len(l.Trust.Flags) > 0)) {
 		intent = ui.AlertDialogWarning
 	}
 	message := "This source is not reviewed by a distribution."
 	switch {
 	case l.Live:
 		message = "Install it only if you trust its developer."
+	case l.Source == catalog.SourceFlatpakRepo:
+		message = "uas didn't vet this repository. Install it only if you trust who runs it."
 	case a.s.NeedsRestart(l.Source) && l.Source == catalog.SourceFedora:
 		message = "This adds the package to your system image."
 	case l.Source.Distribution():
@@ -946,4 +965,22 @@ func openURL(url string) {
 	if err := cmd.Start(); err == nil {
 		go cmd.Wait()
 	}
+}
+
+// repoOnly reports whether the app comes only from Flatpak repositories the user added: the catalog doesn't
+// have it.
+func repoOnly(app *catalog.App) bool {
+	return strings.HasPrefix(app.ID, string(catalog.SourceFlatpakRepo)+":")
+}
+
+// repoNotice says, on the page of an app only the user's repositories have, where it comes from and that
+// uas has nothing to say about how far to trust it.
+func repoNotice(l catalog.Listing) ui.Element {
+	where := "a Flatpak repository on this system"
+	if r := l.Remote; r != nil {
+		where = r.Label() + " (" + r.URL + "), a Flatpak repository on this system"
+	}
+	return ui.Alert("Not in uas's catalog").Warning().Description("This app is from " + where + ". uas didn't " +
+		"vet the repository, so there is no trust score or install count. Flatpak checks the app against the " +
+		"repository's signing key, and it runs in a sandbox.")
 }

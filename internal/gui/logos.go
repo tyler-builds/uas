@@ -37,14 +37,15 @@ var sourceLogos = map[catalog.SourceID]sourceLogo{
 // sourceGlyphs are neutral icons, drawn in the source's color, for the sources whose logo uas doesn't show:
 // those whose owner's policy doesn't clearly allow it here, and COPR and AppImage, which have none.
 var sourceGlyphs = map[catalog.SourceID]*icons.Icon{
-	catalog.SourceFlathub:  icons.Store,
-	catalog.SourceFedora:   icons.Package,
-	catalog.SourceHomebrew: icons.Terminal,
-	catalog.SourceCOPR:     icons.Hammer,
-	catalog.SourceUbuntu:   icons.Package,
-	catalog.SourceArch:     icons.Package,
-	catalog.SourceSnap:     icons.Box,
-	catalog.SourceAppImage: icons.FileBox,
+	catalog.SourceFlathub:     icons.Store,
+	catalog.SourceFedora:      icons.Package,
+	catalog.SourceHomebrew:    icons.Terminal,
+	catalog.SourceCOPR:        icons.Hammer,
+	catalog.SourceUbuntu:      icons.Package,
+	catalog.SourceArch:        icons.Package,
+	catalog.SourceSnap:        icons.Box,
+	catalog.SourceAppImage:    icons.FileBox,
+	catalog.SourceFlatpakRepo: icons.Server,
 }
 
 // sourceMark is s's mark at size: its official logo in its own colors, or its neutral icon in color c.

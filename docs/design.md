@@ -80,7 +80,20 @@ Every page starts with `pageHeader`: a title, a line about the page, and control
   confirmation after Use offers "Update <preset>" as its action when the look no longer matches the preset
   applied last.
 - **Installed and Updates:** the same list for installed apps, with Update where there is one (outlined, with
-  a teal icon), Update all, and Remove.
+  a teal icon), Update all, and Remove. Installed's header has Install from file (an AppImage, a Flatpak
+  bundle, a `.flatpakref` or a `.flatpakrepo`); a Flatpak file opens a warning dialog with label and value rows
+  (app, repository, address) and the notes as info rows, confirmed with "Install", "Add and install" or "Add
+  repository". The empty search page offers it beside Install from a link.
+- **Settings → Flatpak repositories:** a settings list of the repositories besides Flathub, each a row with
+  the source's mark, its title, and its name, address and who it installs for as the line under it, with an
+  outlined Remove (and an "Unsigned" pill for one added without signature checks); Add repository in the
+  section header. Adding is one alert dialog in two steps: a link field with Choose file…, then a warning with
+  the repository's facts as label and value rows. Removing one that apps are installed from says which instead
+  of offering Remove.
+- **Apps from those repositories:** the source "Flatpak repo" in lists (a slate server icon where the mark
+  shows), the repository's title in the source picker and Source row ("Ladybird repo"), "Not vetted" in the
+  stats strip where a trust score would be, and, when the catalog doesn't have the app, a warning alert "Not in
+  uas's catalog" naming the repository.
 
 ## Brand
 

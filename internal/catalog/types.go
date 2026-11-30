@@ -35,6 +35,11 @@ const (
 	SourceSnap SourceID = "snap"
 	// SourceAppImage is AppImages the user added from files. The catalog has no listings from it.
 	SourceAppImage SourceID = "appimage"
+	// SourceFlatpakRepo is the Flatpak repositories (remotes) on the system besides Flathub, such as one a
+	// developer publishes their app from. The catalog has no listings from it: the client reads the apps of
+	// each repository from its AppStream data, and each such listing names its repository (Listing.Remote).
+	// Apps installed from those repositories, and from Flatpak bundle files, are listed under it too.
+	SourceFlatpakRepo SourceID = "flatpak-repo"
 	// SourceGNOMEExtensions is extensions.gnome.org. Its listings are GNOME Shell extensions
 	// (KindShellExtension), not apps: their ref is the extension's UUID, the Shell installs them itself, and
 	// they are listed and searched apart from apps. It is not in SourcePrecedence.
@@ -74,6 +79,8 @@ func (s SourceID) Name() string {
 		return "Snap Store"
 	case SourceAppImage:
 		return "AppImage"
+	case SourceFlatpakRepo:
+		return "Flatpak repo"
 	case SourceGNOMEExtensions:
 		return "GNOME Extensions"
 	case SourcePling:
@@ -244,7 +251,41 @@ type Listing struct {
 	// Live is true for a listing uas read from its source just now, because the user gave a link to an app
 	// the catalog doesn't have (Install from URL). The catalog never holds one.
 	Live bool `json:"live,omitempty"`
+
+	// Remote is the Flatpak repository a SourceFlatpakRepo listing comes from. The catalog never holds one.
+	Remote *FlatpakRemote `json:"remote,omitempty"`
 }
+
+// FlatpakRemote names a Flatpak repository on this system (a remote) that a listing comes from.
+type FlatpakRemote struct {
+	// Name is the remote's name in Flatpak ("ladybird"), and Title the name it gives itself ("Ladybird").
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url"`
+	// Scope is the installation the remote is in: "user" or "system".
+	Scope string `json:"scope"`
+}
+
+// Label names the remote for people: its title, else its name.
+func (r *FlatpakRemote) Label() string {
+	if r.Title != "" {
+		return r.Title
+	}
+	return r.Name
+}
+
+// SourceName names the listing's source for people: "Flathub", or for a listing from a Flatpak repository
+// the user added, that repository ("Ladybird repo").
+func (l *Listing) SourceName() string {
+	if l.Source == SourceFlatpakRepo && l.Remote != nil {
+		return l.Remote.Label() + " repo"
+	}
+	return l.Source.Name()
+}
+
+// FlatpakRepoAppID returns the ID of an app that only Flatpak repositories the user added have, by its
+// Flatpak app ID: "flatpak-repo:org.ladybird.Ladybird".
+func FlatpakRepoAppID(flatpakID string) string { return string(SourceFlatpakRepo) + ":" + flatpakID }
 
 // Rated reports whether a Pling listing's Score is a real rating: Pling gives an unrated item exactly 50.
 func (l *Listing) Rated() bool { return l.Score > 0 && l.Score != 50 }

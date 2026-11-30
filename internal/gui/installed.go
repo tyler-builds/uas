@@ -9,13 +9,11 @@ import (
 	"time"
 
 	"github.com/tyler-builds/jamb/access"
-	"github.com/tyler-builds/jamb/dialog"
 	"github.com/tyler-builds/jamb/icons"
 	"github.com/tyler-builds/jamb/ui"
 
 	"github.com/tyler-builds/uas/internal/catalog"
 	"github.com/tyler-builds/uas/internal/client/backend"
-	"github.com/tyler-builds/uas/internal/client/session"
 )
 
 // installedPage lists everything installed, from every source.
@@ -26,7 +24,7 @@ func (a *App) installedPage(ctx *ui.Context) ui.Element {
 		Child(pageHeader(ctx, "Installed",
 			"Everything installed on this system, from every source.",
 			ui.Div().Row().Gap(space2).
-				Child(a.addAppImageButton(ctx)).
+				Child(a.installFileButton(ctx, true)).
 				Child(a.backupMenu(ctx)).
 				Child(a.refreshButton(ctx, res, ups))))
 	switch {
@@ -135,8 +133,10 @@ func (a *App) filteredList(ctx *ui.Context, apps []backend.InstalledApp, ups map
 	return ui.Div().Column().Gap(space5).MinHeight(ui.Px(0)).Child(bar).Child(list)
 }
 
-// sources are the sources in the order the chips show them: the catalog's, then added AppImages.
-var sources = append(append([]catalog.SourceID{}, catalog.SourcePrecedence...), catalog.SourceAppImage)
+// sources are the sources in the order the chips show them: the catalog's, then added AppImages and the
+// Flatpak repositories the user added.
+var sources = append(append([]catalog.SourceID{}, catalog.SourcePrecedence...), catalog.SourceAppImage,
+	catalog.SourceFlatpakRepo)
 
 // matchesFilter reports whether every word of q (lowercase) is in the app's name, ID, package or source.
 func matchesFilter(in backend.InstalledApp, q string) bool {
@@ -147,29 +147,6 @@ func matchesFilter(in backend.InstalledApp, q string) bool {
 		}
 	}
 	return true
-}
-
-// addAppImageButton asks for a downloaded AppImage and adds it, so uas keeps it up to date.
-func (a *App) addAppImageButton(ctx *ui.Context) ui.Element {
-	_, busy := a.running("add-appimage")
-	return ui.Button("Add AppImage").Icon(icons.FilePlus).Secondary().Small().Loading(busy).
-		Tooltip("Add an AppImage you downloaded. uas moves it into its own folder, adds it to your app menu " +
-			"and keeps it up to date when the AppImage says where its updates come from.").
-		OnClick(func() {
-			ctx.Window().OpenFiles(dialog.FileOptions{Title: "Add an AppImage",
-				Filters: []dialog.Filter{{Name: "AppImages", Patterns: []string{"*.AppImage", "*.appimage"}},
-					{Name: "All files", Patterns: []string{"*"}}}},
-				func(r dialog.FileResult) {
-					if r.Err != nil {
-						ctx.Toast(ui.ToastError, errText(r.Err)).Title("Could not open the file picker")
-						return
-					}
-					if r.Canceled || len(r.Paths) == 0 {
-						return
-					}
-					a.addAppImage(ctx, r.Paths[0])
-				})
-		})
 }
 
 // addAppImage adds an AppImage file in the background.
@@ -264,8 +241,9 @@ func (a *App) installedRow(ctx *ui.Context, in backend.InstalledApp, ups map[str
 				if err != nil {
 					return nil, err
 				}
-				// Nil when it is not in the catalog; the row then shows what the source reports.
-				return session.CatalogApp(c, db, in)
+				// Nil when it is not in the catalog (or the user's repositories); the row then shows what the
+				// source reports.
+				return a.s.AppFor(c, db, in)
 			}, ui.QueryStaleTime(time.Hour))
 		name, icon, appID, summary := in.Name, in.Icon, in.AppID, ""
 		// An app installed from a link that the catalog doesn't have has a page read from its repo.
@@ -297,6 +275,10 @@ func (a *App) installedRow(ctx *ui.Context, in backend.InstalledApp, ups map[str
 			meta = append(meta, "doesn't update itself")
 		case in.Origin == "local file":
 			meta = append(meta, "installed from a file")
+		case in.Source == catalog.SourceFlatpakRepo && strings.HasSuffix(in.Origin, "-origin"):
+			meta = append(meta, "installed from a bundle file, no updates")
+		case in.Source == catalog.SourceFlatpakRepo:
+			meta = append(meta, "from "+in.Origin)
 		case fromLink:
 			meta = append(meta, "installed from a link")
 		}

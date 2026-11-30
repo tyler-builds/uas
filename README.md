@@ -54,6 +54,15 @@ bar and overview through GNOME's User Themes extension, which uas turns on only 
   another computer, from whatever source fits it, with your Flatpak permission changes.
 - **AppImages too.** Add one you downloaded and uas keeps it updated and in your app menu. Settings → Migrate
   finds the AppImages that Gear Lever, AppImageLauncher or you set up and hands the ones you pick over to uas.
+- **Other Flatpak repositories.** Some apps aren't on Flathub: Ladybird, for one, publishes from its own
+  repository. Add a repository in Settings → Flatpak repositories (or `uas repos add`) from its
+  `.flatpakrepo` file or link, and its apps show up in search with an app page and Install, marked as from a
+  repository you added: uas didn't vet it and has no trust score for it. They update, back up and restore
+  like Flathub's. Repositories added outside uas show up too, since Flatpak's own list is the list.
+- **Install from a file.** Installed → Install from file (or `uas add <file>`) takes an AppImage, a Flatpak
+  bundle (`.flatpak`), a `.flatpakref` (an app in a repository, which adds the repository) or a
+  `.flatpakrepo`, and shows what it will add before it does. Repositories must sign their apps; uas refuses a
+  file without a signing key.
 - **A signed catalog,** rebuilt every 6 hours and verified before use.
 - **Updates itself** from signed releases.
 - **Native tools underneath.** uas installs through flatpak, brew, snap and your system's package manager (rpm-ostree, dnf, apt or
@@ -111,6 +120,7 @@ uas runs on any Linux distribution and enables each source it finds tools for.
 | Source | Needs | Works on |
 | --- | --- | --- |
 | Flathub | `flatpak` | Any distro |
+| Other Flatpak repositories, Flatpak files | `flatpak` | Any distro |
 | Homebrew | `brew` | Any distro |
 | GitHub and Codeberg releases, AppImages | — (Flatpak bundles need `flatpak`) | Any distro |
 | Fedora packages | `rpm-ostree`, or `dnf` and `pkexec` | Fedora Atomic (layered), or Fedora Workstation and other package-based Fedora |
@@ -191,7 +201,8 @@ uas install https://github.com/owner/app   # an app that isn't in the catalog
 | `search <words>` | Find apps |
 | `info <app-id\|url>` | Show an app and its sources |
 | `install <app-id\|url>` | Install from the recommended source, or from a link to the app's GitHub repo (`-no-live` layers for the next restart even when a package could work at once) |
-| `add <file.AppImage>` | Add an AppImage and keep it updated |
+| `add <file\|link>` | Install a downloaded file: an AppImage (kept updated), a Flatpak bundle, a `.flatpakref` (adds its repository) or a `.flatpakrepo`; links work for the last two. Shows what it does and asks first (`-y` doesn't) |
+| `repos [list \| add <link\|file> [-name n] \| remove <name>]` | List, add and remove Flatpak repositories besides Flathub |
 | `remove <app-id>` | Remove an app |
 | `update <app-id>` | Update an app |
 | `updates` | List available updates |
